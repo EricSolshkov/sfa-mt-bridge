@@ -45,6 +45,20 @@ class ExportTests(unittest.TestCase):
         result = tool.filtered(nodes,'美国|(?i)DMIT','(?i)DMIT$')
         self.assertEqual([x['tag'] for x in result],['美国 A'])
 
+    def test_yuu_lookahead_and_unicode(self):
+        nodes = [node('🇺🇸 LAX(dMit)'), node('🇺🇸 LAX(Frontier)'), node('🇯🇵 Tokyo'), node('🇺🇸 Hawaii')]
+        for term, keep in [('DMIT',1), ('Frontier',0)]:
+            self.assertEqual(tool.filtered(nodes, f'^(?!.*(?i:{term})).*🇺🇸.*$'), [nodes[keep], nodes[3]])
+        self.assertEqual(tool.filtered([node('東京'),node('abcabc')], r'^\p{Lo}+$'), [node('東京')])
+        self.assertEqual(tool.filtered(nodes, r'(LAX).*\1'), [])
+        self.assertEqual(tool.filtered([node('abcabc')],r'^(\w+)\1$'), [node('abcabc')])
+
+    def test_yuu_exclude_first_and_timeout(self):
+        slow = [node('a'*5000+'!')]
+        self.assertEqual(tool.filtered(slow, '^(a+)+$', '!'), [])
+        with self.assertRaisesRegex(tool.ExportError, 'include .*100 ms'):
+            tool.filtered(slow, '^(a+)+$')
+
     def test_fixed_members_are_not_filtered(self):
         config = {'outbounds':[{'type':'direct','tag':'Direct'},
                   {'type':'selector','tag':'Emby','outbounds':['Direct'],'providers':['P'],'include':'AWS'}]}
@@ -78,7 +92,9 @@ class ExportTests(unittest.TestCase):
         config=source()
         guard={'type':'logical','mode':'and','rules':[{'ip_version':6},
                {'default_interface_address':'2000::/3','invert':True}],'action':'reject'}
-        config['route']['rules'].insert(0,guard)
+        self.assertTrue(tool.is_ipv6_guard(dict(guard, no_drop=True)))
+        self.assertFalse(tool.is_ipv6_guard(dict(guard, no_drop=True, domain='example.invalid')))
+        config['route']['rules'].insert(0,dict(guard, no_drop=True))
         tool.platform_cleanup(config,'ordinary',False)
         self.assertEqual(config['dns']['servers'][0]['type'],'quic')
         self.assertEqual(config['dns']['rules'][0]['query_type'],['A','AAAA'])

@@ -6,6 +6,7 @@ Never starts sing-box, changes network settings, or tests proxy connections.
 Online mode downloads node subscriptions only; --snapshots is fully offline.
 Requires Python >=3.9. Pure Python JSON Schema dependencies are bundled.
 """
+from functools import lru_cache
 import argparse
 import copy
 import datetime
@@ -74,51 +75,54 @@ def items(value):
     return value if isinstance(value, list) else [value]
 
 
-def compile_filter(pattern):
-    """Supported Go regexp subset, including this config's 美国|(?i)DMIT.
-
-    Do not attempt to accept arbitrary Go expressions with Python semantics.
-    Non-ASCII case folding, POSIX classes and unsupported flags need review.
-    """
-    if not pattern:
-        return None
-    require(isinstance(pattern, str), 'filter must be a string')
-    require(not re.search(r'\\[pPzQ]|\[\[:|\(\?[=!<]|\\[1-9]', pattern),
-            'filter uses an unsupported regexp feature')
-    if '(?i)' in pattern:
-        require(pattern.count('(?i)') == 1, 'multiple inline (?i) flags need review')
-        before, after = pattern.split('(?i)', 1)
-        # Only a leading flag or a top-level alternative is supported.
-        depth = 0
-        escaped = False
-        in_class = False
-        for char in before:
-            if escaped:
-                escaped = False
-            elif char == '\\':
-                escaped = True
-            elif char == '[':
-                in_class = True
-            elif char == ']':
-                in_class = False
-            elif not in_class and char == '(':
-                depth += 1
-            elif not in_class and char == ')':
-                depth -= 1
-        require(depth == 0 and not in_class, 'nested inline (?i) needs review')
-        pattern = before + '(?i:' + after + ')'
-    require(not re.search(r'\(\?(?!:|i:)', pattern), 'unsupported regexp flags')
+@lru_cache(maxsize=1)
+def _android_filter():
+    import ctypes
     try:
-        return re.compile(pattern, re.ASCII)
-    except re.error:
-        raise ExportError('invalid or unsupported filter regexp') from None
+        lib = ctypes.CDLL('libyuufilter.so')
+        lib.YuuFilter.argtypes = [ctypes.c_char_p]
+        lib.YuuFilter.restype = ctypes.c_void_p
+        lib.YuuFree.argtypes = [ctypes.c_void_p]
+        lib.YuuFree.restype = None
+        return lib
+    except (OSError, AttributeError) as error:
+        raise ExportError('无法加载 APK 内的 regexp2 引擎') from error
 
 
-def filtered(nodes, include=None, exclude=None):
-    yes, no = compile_filter(include), compile_filter(exclude)
-    return [node for node in nodes
-            if (not yes or yes.search(node['tag'])) and
-               (not no or not no.search(node['tag']))]
+def _filter_mask(payload):
+    if sys.platform == 'android' or 'java.chaquopy' in sys.modules:
+        import ctypes
+        lib = _android_filter()
+        pointer = lib.YuuFilter(payload)
+        try:
+            return ctypes.string_at(pointer).decode('ascii')
+        finally:
+            lib.YuuFree(pointer)
+    import subprocess
+    helper = Path(__file__).resolve().with_name('yuu-filter.exe' if os.name == 'nt' else 'yuu-filter-bin')
+    require(helper.is_file(), 'Build the yuu-filter helper first (see mt-export/README.md)')
+    return subprocess.run([str(helper)], input=payload, stdout=subprocess.PIPE,
+                          check=True).stdout.decode('ascii')
+
+
+def filtered(nodes, include=None, exclude=None, label='filter'):
+    if include is None and exclude is None:
+        return list(nodes)
+    for field, pattern in (('include', include), ('exclude', exclude)):
+        require(pattern is None or isinstance(pattern, str), f'{label} {field}: expected a string')
+    payload = json.dumps(dict(tags=[node['tag'] for node in nodes], include=include,
+                              exclude=exclude), ensure_ascii=False).encode('utf-8')
+    mask = _filter_mask(payload)
+    require(len(mask) == len(nodes) and not set(mask).difference('01'), f'{label} {mask}')
+    return [node for node, bit in zip(nodes, mask) if bit == '1']
+
+
+def check_filters(config):
+    for section, kind in [('outbound_providers', 'provider'), ('outbounds', 'group')]:
+        for item in config.get(section, []):
+            if section == 'outbounds' and item.get('type') not in ('selector','urltest'):
+                continue
+            filtered([], item.get('include'), item.get('exclude'), kind + ' ' + str(item.get('tag')))
 
 
 def provider_nodes(document, label):
@@ -201,7 +205,7 @@ def load_providers(config, snapshots, timeout, fetch=None, progress=None):
             document = parse_jsonc(raw.decode('utf-8-sig', errors='strict'), label)
         except UnicodeError:
             raise ExportError(label + ': subscription is not UTF-8 JSON') from None
-        nodes = filtered(provider_nodes(document, label), p.get('include'), p.get('exclude'))
+        nodes = filtered(provider_nodes(document, label), p.get('include'), p.get('exclude'), label)
         require(nodes, label + ': provider filter produced no nodes')
         result[name] = nodes
         audit.append({'tag':name,'nodes':len(nodes),'sha256':hashlib.sha256(raw).hexdigest(),
@@ -254,9 +258,9 @@ def expand_nodes(config, providers):
         require(isinstance(sources,list), 'group providers must be an array')
         require(sources or not (node.get('include') or node.get('exclude')), 'filter without providers needs review')
         for owner in sources:
-            require(owner in providers, 'group references missing provider: '+owner)
+            require(owner in providers, 'group '+node['tag']+' references missing provider: '+owner)
             members.extend(mapping[(owner,raw['tag'])] for raw in filtered(
-                providers[owner],node.get('include'),node.get('exclude')))
+                providers[owner],node.get('include'),node.get('exclude'), 'group ' + node['tag']))
         node['outbounds'] = list(dict.fromkeys(members))
         require(node['outbounds'], 'empty group: '+node['tag'])
         if node.get('default'):
@@ -327,7 +331,8 @@ def is_ipv6_guard(rule):
     has_interface = any(set(x) == {'default_interface_address','invert'} and x['invert'] is True
                         and items(x['default_interface_address']) == ['2000::/3'] for x in clauses)
     return has_v6 and has_interface and (
-        (rule.get('action') == 'reject' and set(rule) <= {'type','mode','rules','action'}) or
+        (rule.get('action') == 'reject' and isinstance(rule.get('no_drop', False), bool)
+         and set(rule) <= {'type','mode','rules','action','no_drop'}) or
         (rule.get('action') == 'predefined' and rule.get('rcode') == 'NOERROR'
          and set(rule) <= {'type','mode','rules','action','rcode'}))
 
@@ -507,6 +512,7 @@ def main(argv=None):
                     protected.add((args.config.resolve().parent/definition['path'].replace('{tag}',tag)).resolve())
     require(args.output.resolve() not in protected and report_path.resolve() not in protected,'output would overwrite a provider/rule input')
     config = copy.deepcopy(source)
+    check_filters(source)
     providers, provider_audit = load_providers(source,args.snapshots,args.timeout)
     groups, count = expand_nodes(config,providers)
     inline_rules(config,args.config.resolve(),args.rules_zip)

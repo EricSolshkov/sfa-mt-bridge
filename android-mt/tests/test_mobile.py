@@ -108,6 +108,17 @@ class MobileTests(unittest.TestCase):
         self.assertIn('schema validation', result['message'])
         self.assertNotIn('PRIVATE_VALUE', json.dumps(result))
 
+    def test_check_reports_bad_filter_before_download(self):
+        for section, index, field, label in [('outbounds',1,'include','group Proxy'),
+                                              ('outbound_providers',0,'exclude','provider P')]:
+            config = source()
+            config[section][index][field] = '(?bad'
+            bridge = FakeBridge(config)
+            result = invoke(bridge)
+            self.assertFalse(result['ok'])
+            self.assertIn(label+' '+field, result['message'])
+            self.assertFalse(bridge.fetches)
+
     def test_modes_remain_available(self):
         result = invoke(FakeBridge(), mode='remove')
         self.assertTrue(result['ok'])

@@ -6,10 +6,10 @@
 
 ## 快速使用：MT 管理器或 Termux
 
-工具包已内置纯 Python JSON Schema 校验依赖，不需要 pip、Rust、Go 或编译核心。只需 Python 3.9 以上；若源机器还没有 Python，在 Termux 普通模式安装：
+从 0.1.3 起，APK 内置 Yuu 使用的 regexp2 v2.8.0。独立 CLI 需要 Python 3.9+ 和本机的筛选程序。在 mt-export 目录用 Go 1.26+ 编译一次，Windows 将输出文件名改为 yuu-filter.exe。Termux 请在应用私有目录运行，确保有执行权限。
 
 ```sh
-pkg install python
+go -C yuu-filter build -o ../yuu-filter-bin .
 ```
 
 文件编码明确固定为 UTF-8：配置、规则、schema 和订阅正文均按 UTF-8 解码（允许输入含 UTF-8 BOM）；配置及报告写为无 BOM 的 UTF-8、LF 换行，中文和 emoji 原样保留。非 UTF-8 输入会报错，不猜测编码。启动器启用 Python UTF-8 模式；直接运行 Python 脚本时也显式设定标准输入输出为 UTF-8，不依赖系统区域设置。MT 管理器查看输出时请选择 UTF-8。
@@ -124,7 +124,7 @@ sh update-now.sh --keep-local-services
 
 不自动转换 Clash YAML、base64 链接列表或 endpoints，也不实现 provider 字段覆写、代理下载 detour 或复杂自定义 HTTP 客户端。源格式/能力变化时明确报错，不能静默丢弃或降为 Direct。当前 Direct-client 无额外参数，Python 直接下载可满足此处需求；工具不继承 HTTP_PROXY/HTTPS_PROXY 环境代理。
 
-正则实现覆盖这份配置使用的语法，包括 `美国|(?i)DMIT`，使用 ASCII 类与大小写策略处理此处英文关键词。它不是任意 Go/RE2 表达式的通用实现；Unicode 大小写、复杂内嵌 flags、POSIX 类等变化需审查。固定 outbounds 成员不受 provider 正则过滤。
+订阅和分组先对节点原名应用 exclude，再检查 include，沿用 Yuu 的 regexp2 默认模式和每次匹配 100 ms 超时。固定成员不参加筛选。表达式无效或匹配失败会报告来源与字段并停止导出。
 
 服务端如果按 User-Agent 区分格式，工具默认发送 `sing-box/1.14.0`，有 provider.user_agent 时使用该值。若服务不返回 sing-box JSON，工具会中止而不是猜测内容。
 

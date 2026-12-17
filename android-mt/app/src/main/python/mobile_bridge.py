@@ -11,7 +11,6 @@ import traceback
 import update_mt as tool
 from qrs_profile import frames
 
-
 def scrub(message):
     message = re.sub(r'https?://[^\s\"\'<>]+', '[URL 已隐藏]', str(message))
     return message[:3000]
@@ -49,9 +48,11 @@ def run(bridge, source_path, profile_name, resolve_mode, keep_services, check_on
         config = copy.deepcopy(source)
         # Read rules first to surface path/root errors before subscription requests.
         tool.inline_rules(config, rule_context, None, reader=reader)
+        progress('检查订阅和分组正则')
+        tool.check_filters(source)
         if check_only:
             return json.dumps({'ok': True, 'checked': True,
-                               'message': '配置和全部本地规则可读取；未下载订阅。'}, ensure_ascii=False)
+                               'message': '配置和本地规则可读取，正则检查通过；未下载订阅。'}, ensure_ascii=False)
         progress('加载完整配置校验器')
         validator = tool.schema_validator()
         providers, audit = tool.load_providers(source, None, 40, fetch=fetch, progress=progress)

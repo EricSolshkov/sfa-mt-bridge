@@ -4,7 +4,9 @@
 
 ## 安装与使用
 
-`dist/MT-Bridge-0.1.2-arm64-test.apk` 是已签名的个人测试 APK，支持 **Android 8.0+、64 位 ARM**。应用名：**MT 配置桥**；包名：`local.mtbridge`。不是应用商店发布版。
+0.1.3 对齐 Yuu 的 regexp2 v2.8.0，支持负向前瞻、反向引用、Unicode 属性。检查文件访问时一并检查表达式。
+
+`dist/MT-Bridge-0.1.3-arm64-test.apk` 是已签名的个人测试 APK，支持 **Android 8.0+、64 位 ARM**。应用名：**MT 配置桥**；包名：`local.mtbridge`。不是应用商店发布版。
 
 1. 安装 APK。源配置默认预填为 `/storage/emulated/0/Android/data/io.nekohasekai.sfa/files/config.json`，可以手动修改。
 2. 如果目录受保护，打开「使用 Root 读取配置与规则」，在 Magisk / KernelSU / APatch 等 Root 管理器中允许本应用。手机必须已有可用的 `su`。
@@ -62,6 +64,8 @@ Root 模式只做有边界的文件读取，不执行配置内容或任意用户
 
 ## 本机构建
 
+0.1.3 新增 Go 1.26+ 和 Android NDK 构建依赖。将 go 加入 PATH，设置 ANDROID_NDK_HOME 指向 NDK 版本目录。独立 Python 测试需要先编译 ../mt-export/yuu-filter，见转换器说明。
+
 固定：JDK 17、Gradle 8.13、Android Gradle Plugin 8.9.2、SDK 35 / build-tools 35.0.0、Chaquopy 17.0.0、Python 3.13。运行时内置 Python，手机无需额外环境。设置 JDK 17 与 Android SDK 后可直接使用随附 Gradle wrapper 构建。
 
 ```powershell
@@ -86,8 +90,8 @@ npm ci --ignore-scripts
 npm run test:qrs
 ```
 
-- 原转换器 14 项测试。
-- 移动适配 10 项测试，包括独立规则基准目录、绝对规则路径、非法基准路径，以及 workspace 现有私有快照的 87 节点 / 14 分组与原引擎逐字段一致；没有快照的其他电脑会跳过此项。
+- 原转换器 16 项测试。
+- 移动适配 11 项测试，包括独立规则基准目录、绝对规则路径、非法基准路径，以及 workspace 现有私有快照的 87 节点 / 14 分组与原引擎逐字段一致；没有快照的其他电脑会跳过此项。
 - 上游 `luby-transform@0.2.0` 独立解码合成测试帧，覆盖漏帧、乱序和重复帧，核对 BPF 名称、类型、完整配置字节。
 - Java 单元测试覆盖路径转义、控制字符拒绝、读取上限。
 - Android 15 x86_64 模拟器 instrumentation 验证实际嵌入的 Python、vendor/Schema、Java 文件桥、配置转换、每帧二维码图像读回、原生错误码和 HTTPS 限制。仅合成数据，不访问真实订阅。

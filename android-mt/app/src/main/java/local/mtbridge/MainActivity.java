@@ -181,7 +181,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
                     setBusy(false); status.setText("操作未完成，旧结果保留");
-                    diagnostic = "MT 配置桥 0.1.2\n运行环境或结果保存失败\n类型：" + error.getClass().getSimpleName();
+                    diagnostic = "MT 配置桥 0.1.3\n运行环境或结果保存失败\n类型：" + error.getClass().getSimpleName();
                     detail.setText(diagnostic + "\n请检查可用存储空间；必要时将诊断信息反馈给开发者。");
                 });
             }
@@ -192,16 +192,16 @@ public final class MainActivity extends Activity {
         if (!data.optBoolean("ok")) {
             String code = data.optString("code");
             status.setText("未完成，旧结果保留");
-            diagnostic = "MT 配置桥 0.1.2\nAndroid " + Build.VERSION.RELEASE + " / API " + Build.VERSION.SDK_INT +
+            diagnostic = "MT 配置桥 0.1.3\nAndroid " + Build.VERSION.RELEASE + " / API " + Build.VERSION.SDK_INT +
                 "\n读取模式：" + (root.isChecked() ? "Root" : "普通") +
                 "\n阶段：" + data.optString("stage") + "\n代码：" + code + "\n" + data.optString("message") + "\n" + data.optString("trace");
             detail.setText(explain(code) + "\n\n" + diagnostic); return;
         }
-        if (checkOnly) { status.setText("文件访问检查通过"); detail.setText(data.optString("message")); diagnostic = "MT 配置桥 0.1.2\n文件访问检查通过；未下载订阅。"; return; }
+        if (checkOnly) { status.setText("文件访问检查通过"); detail.setText(data.optString("message")); diagnostic = "MT 配置桥 0.1.3\n文件访问检查通过；未下载订阅。"; return; }
         successful = data; qrCache.clear(); updateLast(); showLast.setEnabled(true);
         status.setText("转换成功");
         detail.setText(data.optInt("nodes") + " 个节点 · " + data.optInt("groups") + " 个分组\n完整 Schema、引用和循环校验通过。");
-        diagnostic = "MT 配置桥 0.1.2\n转换成功\n节点：" + data.optInt("nodes") + "\n分组：" + data.optInt("groups") + "\n" + data.optString("generated_at");
+        diagnostic = "MT 配置桥 0.1.3\n转换成功\n节点：" + data.optInt("nodes") + "\n分组：" + data.optInt("groups") + "\n" + data.optString("generated_at");
         showQr();
     }
     private String explain(String code) {

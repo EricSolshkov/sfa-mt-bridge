@@ -34,6 +34,10 @@ public class EmbeddedConverterTest {
         if (!Python.isStarted()) Python.start(new AndroidPlatform(context));
         File source = new File(context.getFilesDir(),"synthetic-source.json");
         String config = "{\"inbounds\":[{\"type\":\"tun\",\"tag\":\"tun\",\"address\":[\"172.19.0.1/24\"],\"auto_route\":true}],\"outbounds\":[{\"type\":\"direct\",\"tag\":\"Direct\"},{\"type\":\"selector\",\"tag\":\"Proxy\",\"providers\":[\"P\"]}],\"outbound_providers\":[{\"type\":\"remote\",\"tag\":\"P\",\"url\":\"https://example.invalid/test\"}],\"route\":{\"final\":\"Proxy\"}}";
+        JSONObject fixture = new JSONObject(config);
+        fixture.getJSONArray("outbounds").getJSONObject(1).put("include","^(?!.*(?i:DMIT)).*🇯🇵.*$");
+        fixture.getJSONArray("outbound_providers").getJSONObject(0).put("exclude","(?i)Frontier");
+        config = fixture.toString();
         try (FileOutputStream out = new FileOutputStream(source)) { out.write(config.getBytes(StandardCharsets.UTF_8)); }
         String raw = Python.getInstance().getModule("mobile_bridge").callAttr("run",new FixtureBridge(),source.getAbsolutePath(),"离线自检 🇯🇵","ordinary",false,false).toString();
         JSONObject result = new JSONObject(raw);

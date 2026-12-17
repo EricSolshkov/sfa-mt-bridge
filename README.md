@@ -4,7 +4,7 @@
 
 ## 下载
 
-[下载 v0.1.2 ARM64 测试 APK](https://github.com/EricSolshkov/sfa-mt-bridge/raw/refs/heads/main/android-mt/dist/MT-Bridge-0.1.2-arm64-test.apk)
+[下载 v0.1.3 ARM64 测试 APK](https://github.com/EricSolshkov/sfa-mt-bridge/raw/refs/heads/main/android-mt/dist/MT-Bridge-0.1.3-arm64-test.apk)
 
 - Android 8.0 以上，64 位 ARM；包名 `local.mtbridge`。
 - 读取其他应用的私有配置需要已 Root 的手机，并在 Root 管理器中授权。
@@ -43,6 +43,8 @@
 二维码包含节点凭据，请只向自己的设备展示。仓库和 APK 不包含用户配置、真实订阅快照、签名私钥或访问令牌。
 
 ## 构建与测试
+
+构建 0.1.3 还需要 Go 1.26+ 和 Android NDK，设置 ANDROID_NDK_HOME 指向 NDK 版本目录。独立 Python 测试前按 [CLI 说明](mt-export/README.md) 构建筛选程序。
 
 准备 JDK 17、Android SDK 35 / Build Tools 35.0.0。设置 `JAVA_HOME`、`ANDROID_HOME`，或在 `android-mt/local.properties` 中配置 `sdk.dir`。
 

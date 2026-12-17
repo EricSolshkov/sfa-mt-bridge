@@ -21,3 +21,4 @@ The BPF/QRS Python implementation follows these source-level wire formats:
 - qifi-dev/qrs, commit `f3584e59d981e2686aed4289ad5e3e41aa6ac47c`, `packages/luby-transform/src/`.
 
 No sing-box executable or native proxy core is included. The original converter and its schema are included with the source distribution. Private user configuration and subscription snapshots are excluded.
+Node filtering uses https://github.com/dlclark/regexp2 v2.8.0 (MIT). See assets/licenses/regexp2-MIT.txt.

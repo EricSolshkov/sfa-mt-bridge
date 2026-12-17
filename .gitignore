@@ -12,3 +12,6 @@ analysis/
 config.json
 config_sfa.json
 RuleProviders.zip
+
+mt-export/yuu-filter.exe
+mt-export/yuu-filter-bin

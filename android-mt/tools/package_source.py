@@ -21,9 +21,9 @@ for path in (workspace/'mt-export').rglob('*'):
     roots = {'update_mt.py','test_update_mt.py','README.md','DEPENDENCIES.json',
              'sing-box-1.14.schema.json','UPSTREAM-LICENSE','run-android.sh','update-now.sh'}
     if (path.is_file() and '__pycache__' not in path.parts and path.suffix not in ('.pyc','.pyo')
-            and (rel.parts[0] == 'vendor' or rel.as_posix() in roots)):
+            and (rel.parts[0] == 'vendor' or (rel.parts[0] == 'yuu-filter' and path.suffix in ('.go','.mod','.sum')) or rel.as_posix() in roots)):
         files.append((path,'mt-export/'+rel.as_posix()))
-archive = dist/'MT-Bridge-0.1.2-source.zip'
+archive = dist/'MT-Bridge-0.1.3-source.zip'
 with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as output:
     for path, name in sorted(files,key=lambda pair:pair[1]):
         info = zipfile.ZipInfo(name, date_time=(2026,10,8,0,0,0))

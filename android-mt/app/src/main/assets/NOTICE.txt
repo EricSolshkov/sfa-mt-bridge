@@ -1,4 +1,4 @@
-MT 配置桥 0.1.2
+MT 配置桥 0.1.3
 
 转换逻辑：workspace 中的 mt-export/update_mt.py。
 目标校验：sing-box upstream v1.14.0 JSON Schema（GPL-3.0）。
@@ -24,3 +24,4 @@ QRS 帧里的 qrss.netlify.app 字样是协议前缀，本应用不会打开该�
 Root 仅执行有大小/时间限制的源文件读取，不修改 SFA 文件，不启动或停止 VPN。
 
 这是首版测试工具。Schema 校验不能代替 iPhone 上的实际核心、网络和路由验证。
+节点筛选使用 github.com/dlclark/regexp2/v2 v2.8.0（MIT），详见 licenses/regexp2-MIT.txt。
