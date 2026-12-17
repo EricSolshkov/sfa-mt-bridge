@@ -1,5 +1,7 @@
 package local.mtbridge;
 
+import android.content.ContentResolver;
+import android.net.Uri;
 import android.util.Base64;
 import java.io.*;
 import java.net.*;
@@ -9,11 +11,19 @@ import java.util.function.Consumer;
 /** Narrow interface called only by the bundled converter, never by remote content. */
 public final class NativeBridge {
     private final boolean root;
+    private final ContentResolver resolver;
     private final Consumer<String> progress;
-    public NativeBridge(boolean root, Consumer<String> progress) { this.root = root; this.progress = progress; }
+    public NativeBridge(ContentResolver resolver, boolean root, Consumer<String> progress) {
+        this.resolver = resolver; this.root = root; this.progress = progress;
+    }
     public void progress(String message) { progress.accept(message); }
     public String readBase64(String path) throws IOException {
-        return Base64.encodeToString(SafeFiles.read(path, root), Base64.NO_WRAP);
+        byte[] data = path.startsWith("content://")
+            ? DocumentFiles.read(resolver, Uri.parse(path)) : SafeFiles.read(path, root);
+        return Base64.encodeToString(data, Base64.NO_WRAP);
+    }
+    public String readRuleBase64(String tree, String relative) throws IOException {
+        return Base64.encodeToString(DocumentFiles.readRule(resolver, Uri.parse(tree), relative), Base64.NO_WRAP);
     }
     public String fetchBase64(String url, String userAgent) throws IOException {
         try {

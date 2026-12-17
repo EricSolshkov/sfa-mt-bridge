@@ -44,7 +44,23 @@ public class EmbeddedConverterTest {
         assertTrue(result.toString(),result.getBoolean("ok"));
         assertEquals(1,result.getInt("nodes"));
         assertEquals(1,result.getInt("groups"));
-        JSONArray frames = result.getJSONArray("frames");
+        // Reproduce a 0.1.4 snapshot. Only the embedded configuration is needed for replay.
+        JSONObject legacy = new JSONObject(raw);
+        legacy.remove("rule_notice");
+        JSONObject oldConfig = new JSONObject(legacy.getString("config"));
+        oldConfig.getJSONObject("route")
+            .put("rule_set", new JSONArray("[{\"type\":\"inline\",\"tag\":\"custom-direct\",\"rules\":[{\"domain\":[],\"domain_suffix\":[],\"domain_keyword\":[]}]}]"))
+            .put("rules", new JSONArray("[{\"rule_set\":\"custom-direct\",\"outbound\":\"Direct\"}]"));
+        legacy.put("config",oldConfig.toString()).put("frames",new JSONArray().put("obsolete"));
+        String replay = Python.getInstance().getModule("mobile_bridge").callAttr("rebuild_cached",legacy.toString()).toString();
+        JSONObject repaired = new JSONObject(replay);
+        assertTrue(repaired.toString(),repaired.getBoolean("ok"));
+        assertTrue(repaired.getString("rule_notice").contains("custom-direct"));
+        JSONObject route = new JSONObject(repaired.getString("config")).getJSONObject("route");
+        assertEquals(0,route.getJSONArray("rule_set").length());
+        assertEquals(0,route.getJSONArray("rules").length());
+        JSONArray frames = repaired.getJSONArray("frames");
+        assertEquals(result.getJSONArray("frames").toString(),frames.toString());
         for (int i=0;i<frames.length();i++) {
             String payload = frames.getString(i);
             BitMatrix matrix = new QRCodeWriter().encode(payload,BarcodeFormat.QR_CODE,800,800);
@@ -54,10 +70,10 @@ public class EmbeddedConverterTest {
             assertEquals(payload,decoded.getText());
         }
         // Seed only this emulator/test installation for native UI verification.
-        try (FileOutputStream out = new FileOutputStream(new File(context.getFilesDir(),"last-success.json"))) { out.write(raw.getBytes(StandardCharsets.UTF_8)); }
+        try (FileOutputStream out = new FileOutputStream(new File(context.getFilesDir(),"last-success.json"))) { out.write(legacy.toString().getBytes(StandardCharsets.UTF_8)); }
         String checked = Python.getInstance().getModule("mobile_bridge").callAttr("run",new FixtureBridge(),source.getAbsolutePath(),"自检","ordinary",false,true).toString();
         assertTrue(new JSONObject(checked).getBoolean("checked"));
-        NativeBridge nativeBridge = new NativeBridge(false, message -> {});
+        NativeBridge nativeBridge = new NativeBridge(context.getContentResolver(), false, message -> {});
         try { nativeBridge.fetchBase64("http://example.invalid/plaintext","test"); fail(); }
         catch (IOException expected) { assertEquals("MTB_HTTPS_REQUIRED",expected.getMessage()); }
         String failure = Python.getInstance().getModule("mobile_bridge").callAttr("run", nativeBridge, "/missing/config.json","自检","ordinary",false,true).toString();

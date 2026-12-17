@@ -101,7 +101,8 @@ sh update-now.sh --keep-local-services
 转换/移除：
 
 - 四个节点 provider → 标准 outbounds；按原名筛选后添加 `来源 :: 节点原名` 前缀，处理重名并改写引用。
-- 五份本地 source rule-set → 内嵌 inline rules，不依赖 iOS 沙盒文件路径。JSONC 注释和尾逗号会归一化。
+- 本地 source rule-set 转换为内嵌 inline rules，不依赖 iOS 沙盒文件路径。JSONC 注释和尾逗号会归一化。
+- 本地和已有 inline 规则集会清理空占位条目。若没有有效条件，跳过该集合并在报告中记录名称。DNS 和路由中引用多个集合时保留其余引用，只依赖空集的规则会整条移除。逻辑与中的必要条件为空时移除整个分支，逻辑或保留其他分支。遇到带 `invert` 的空条件时停止转换并提示检查源规则。
 - 移除 concurrent_dial、urltest_unified_delay。
 - 删除两个已识别的默认接口 IPv6 guard，保留双栈；iOS 不支持它们的原接口判断。这不保证所有接入网络下都有相同 IPv6 回退行为。
 - match_only 按上面的显式策略替代。

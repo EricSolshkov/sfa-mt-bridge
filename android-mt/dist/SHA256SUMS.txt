@@ -1,3 +1,5 @@
 4d0a2865d813bb2743661bfcbd7952646d1db922b2d7ecfebfba4d88180f252e  MT-Bridge-0.1.2-arm64-test.apk
 3174369d1e4ef1fec86d651847aba043cf5c2e597d08dddde0f8423cd986136d  MT-Bridge-0.1.3-arm64-test.apk
 ceb02cb40a6bba432f2b39d6911453c9cd01c2e6348234ecdab781752ffa90a4  MT-Bridge-0.1.3-source.zip
+7a3e35a810590ae7f72a409fe1bea0265f49566c8135a59e65b348a9eb933eff  MT-Bridge-0.1.5-arm64-test.apk
+ce78441a83c5c4c2919a88b24ba3a6fef9909d2a477133ec9f57e8b60e07b482  MT-Bridge-0.1.5-source.zip

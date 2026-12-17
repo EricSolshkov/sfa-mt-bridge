@@ -286,6 +286,114 @@ def expand_nodes(config, providers):
     return groups, len(exported)
 
 
+def tagged(objects, label):
+    result = set()
+    for obj in objects:
+        require(isinstance(obj,dict), 'invalid '+label+' definition')
+        for tag in items(obj.get('tag',[])):
+            require(isinstance(tag,str) and tag and tag not in result, 'invalid/duplicate '+label+' tag')
+            result.add(tag)
+    return result
+
+
+def _empty_headless_rule(rule):
+    # An editor may save an unused rule as {"domain": [], "domain_suffix": []}.
+    # Don't use truthiness: a scalar port of 0 is a condition. Leave unknown
+    # fields and malformed values visible to the schema validator.
+    for key, value in rule.items():
+        if key in ('type','invert'):
+            continue
+        if value is False and key in ('network_is_expensive','network_is_constrained'):
+            continue
+        if value != [] or key not in _headless_list_fields():
+            return False
+    return True
+
+
+@lru_cache(maxsize=1)
+def _headless_list_fields():
+    fields = bundled_schema()['$defs']['HeadlessRule']['oneOf'][0]['properties']
+    return {key for key, spec in fields.items()
+            if any(option.get('type') == 'array' for option in spec.get('anyOf', []))}
+
+
+def _remaining_refs(value, skipped, label):
+    refs = items(value)
+    require(all(isinstance(tag,str) for tag in refs), label + ': invalid rule-set reference')
+    return [tag for tag in refs if tag not in skipped]
+
+
+def _prune_rules(rules, label, skipped=None):
+    """Remove nonmatching branches from headless rules or consumers of skipped sets."""
+    require(isinstance(rules,list), label + ': invalid rules array')
+    kept = []
+    for index, rule in enumerate(rules):
+        path = f'{label}[{index}]'
+        require(isinstance(rule,dict), path + ': invalid rule')
+        kind = rule.get('type','')
+        if kind == 'logical':
+            mode = rule.get('mode')
+            require(mode in ('and','or'), path + ': invalid logical mode')
+            children = _prune_rules(rule.get('rules'), path+'.rules', skipped)
+            # Dropping just one required AND operand would widen the match.
+            empty = not children or (mode == 'and' and len(children) != len(rule['rules']))
+            rule = dict(rule, rules=children)
+        elif kind not in ('','default'):
+            raise ExportError(path + ': unknown rule type')
+        elif skipped is None:
+            empty = _empty_headless_rule(rule)
+        elif rule.get('rule_set'):
+            refs = rule['rule_set']
+            remaining = _remaining_refs(refs, skipped, path)
+            empty = not remaining
+            if not empty and isinstance(refs, list):
+                rule = dict(rule, rule_set=remaining)
+        else:
+            empty = False
+        if empty:
+            require(rule.get('invert',False) is False, path + ': 空条件带有 invert，无法安全转换，请检查源规则')
+        else:
+            kept.append(rule)
+    return kept
+
+
+def prune_empty_rule_sets(config):
+    """Normalize already embedded rule-sets without reading sources or subscriptions."""
+    definitions = config.get('route',{}).get('rule_set',[])
+    tagged(definitions, 'rule-set')  # Detect duplicate tags before removing anything.
+    retained, skipped = [], []
+    for definition in definitions:
+        if definition.get('type','') in ('','inline'):
+            tags = items(definition.get('tag',[]))
+            require(len(tags) == 1, 'inline rule-set requires a single tag')
+            require(set(definition) <= {'type','tag','rules'}, 'inline rule-set options need review')
+            rules = _prune_rules(definition.get('rules',[]), 'rule-set '+tags[0]+'.rules')
+            if not rules:
+                skipped.append(tags[0])
+                continue
+            definition = dict(definition, rules=rules)
+        retained.append(definition)
+    config.setdefault('route',{})['rule_set'] = retained
+    if skipped:
+        removed = set(skipped)
+        for section in ('dns','route'):
+            options = config.get(section,{})
+            if 'rules' in options:
+                options['rules'] = _prune_rules(options['rules'], section+'.rules', removed)
+        for inbound in config.get('inbounds',[]):
+            if inbound.get('type') != 'tun':
+                continue
+            for key in ('route_address_set','route_exclude_address_set'):
+                if not inbound.get(key):
+                    continue
+                remaining = _remaining_refs(inbound[key], removed, key)
+                if not remaining:
+                    del inbound[key]
+                elif isinstance(inbound[key], list):
+                    inbound[key] = remaining
+    return skipped
+
+
 def inline_rules(config, config_path, rules_zip, reader=None):
     converted = []
     z = None
@@ -313,12 +421,13 @@ def inline_rules(config, config_path, rules_zip, reader=None):
                         raise ExportError('rule is not UTF-8: '+tag) from None
                 else:
                     document = (reader or read_json)(config_path.parent/path, 'rule '+tag)
-                require(isinstance(document,dict) and isinstance(document.get('rules'),list) and document['rules'], 'invalid or empty rule-set: '+tag)
+                require(isinstance(document,dict) and isinstance(document.get('rules'),list), 'invalid rule-set: '+tag)
                 require(document.get('version') in (1,2,3,4), 'unsupported source rule-set version: '+tag)
                 converted.append({'type':'inline','tag':tag,'rules':document['rules']})
     finally:
         if z: z.close()
     config.setdefault('route',{})['rule_set'] = converted
+    return prune_empty_rule_sets(config)
 
 
 def is_ipv6_guard(rule):
@@ -386,13 +495,6 @@ def platform_cleanup(config, resolve_mode, keep_services):
 
 
 def check_references(config):
-    def tagged(objects, label):
-        result = set()
-        for obj in objects:
-            for tag in items(obj.get('tag',[])):
-                require(isinstance(tag,str) and tag and tag not in result, 'invalid/duplicate '+label+' tag')
-                result.add(tag)
-        return result
     out = tagged(config.get('outbounds',[]), 'outbound')
     dns = tagged(config.get('dns',{}).get('servers',[]), 'DNS')
     rs = tagged(config.get('route',{}).get('rule_set',[]), 'rule-set')
@@ -401,6 +503,13 @@ def check_references(config):
     def refs(value, registry, label):
         for ref in items(value):
             require(ref in registry, 'missing '+label+' reference: '+str(ref))
+    for definition in config.get('route',{}).get('rule_set',[]):
+        if definition.get('type','') in ('','inline'):
+            require(definition.get('rules'), 'empty inline rule-set: '+str(definition.get('tag')))
+    for tun in config.get('inbounds',[]):
+        if tun.get('type') == 'tun':
+            for key in ('route_address_set','route_exclude_address_set'):
+                if key in tun: refs(tun[key],rs,'rule-set')
     def walk(value):
         if isinstance(value,dict):
             for key,item in value.items():
@@ -445,6 +554,11 @@ def check_references(config):
     for tag in edges: visit(tag)
 
 
+@lru_cache(maxsize=1)
+def bundled_schema():
+    return read_json(Path(__file__).with_name('sing-box-1.14.schema.json'),'bundled schema')
+
+
 def schema_validator():
     vendor = Path(__file__).with_name('vendor')
     if vendor.is_dir():
@@ -453,7 +567,7 @@ def schema_validator():
         from jsonschema import Draft202012Validator
     except ImportError:
         raise ExportError('missing vendor dependencies; extract the complete tool ZIP') from None
-    schema = read_json(Path(__file__).with_name('sing-box-1.14.schema.json'),'bundled schema')
+    schema = bundled_schema()
     Draft202012Validator.check_schema(schema)
     return Draft202012Validator(schema)
 
@@ -515,8 +629,10 @@ def main(argv=None):
     check_filters(source)
     providers, provider_audit = load_providers(source,args.snapshots,args.timeout)
     groups, count = expand_nodes(config,providers)
-    inline_rules(config,args.config.resolve(),args.rules_zip)
+    skipped = inline_rules(config,args.config.resolve(),args.rules_zip)
     changes = platform_cleanup(config,args.resolve_mode,args.keep_local_services)
+    if skipped:
+        changes.append('skipped empty rule-sets: ' + ', '.join(skipped))
     validate(config,validator)
     report = {'generated_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),
               'target_schema':'upstream v1.14.0 / MT with corresponding core capabilities',

@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
+import zipfile
 
 import update_mt as tool
 
@@ -149,6 +150,88 @@ class ExportTests(unittest.TestCase):
             self.assertEqual(config['route']['rule_set'],[{'type':'inline','tag':'local','rules':[{'domain_suffix':['example.com']}]}])
             tool.platform_cleanup(config,'remove',False)
             self.assertEqual(config['route']['rules'],[])
+
+    def test_skip_empty_local_rules_without_broadening_routes(self):
+        config = source()
+        config['route']['rule_set'] = [
+            {'type':'remote','tag':['one','two'],'url':'https://example.invalid/{tag}.srs'},
+            {'type':'local','tag':['filter','custom-direct','blank'],'path':'rules/{tag}.json'}]
+        config['route']['rules'] = [
+            {'rule_set':'custom-direct','outbound':'Direct'},
+            {'rule_set':['custom-direct','blank'],'port':443,'outbound':'Direct'},
+            {'rule_set':'two','outbound':'Proxy'}]
+        config['dns']['rules'] = [{'rule_set':['filter','custom-direct'],'server':'Local-Dns'}]
+        config['inbounds'][0].update(route_address_set=['two','blank'], route_exclude_address_set='blank')
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp)/'input.zip'
+            with zipfile.ZipFile(archive,'w') as z:
+                z.writestr('rules/filter.json','{"version":3,"rules":[{},{"domain_suffix":["test.invalid"],"domain":[]}]}')
+                z.writestr('rules/custom-direct.json',
+                           '{"version":3,"rules":[{"domain":[],"domain_suffix":[],"domain_keyword":[],}]}')
+                z.writestr('rules/blank.json','{"version":3,"rules":[]}')
+            skipped = tool.inline_rules(config, Path(tmp)/'source.json', archive)
+        self.assertEqual(skipped, ['custom-direct','blank'])
+        self.assertEqual([s['tag'] for s in config['route']['rule_set']], [['one','two'],'filter'])
+        self.assertEqual(config['route']['rule_set'][1]['rules'], [{'domain_suffix':['test.invalid'],'domain':[]}])
+        self.assertEqual(config['route']['rules'], [{'rule_set':'two','outbound':'Proxy'}])
+        self.assertEqual(config['dns']['rules'], [{'rule_set':['filter'],'server':'Local-Dns'}])
+        self.assertEqual(config['inbounds'][0]['route_address_set'], ['two'])
+        self.assertNotIn('route_exclude_address_set',config['inbounds'][0])
+        tool.expand_nodes(config, {'P':[node('A')]})
+        tool.platform_cleanup(config,'ordinary',False)
+        tool.validate(config,self.validator)
+
+    def test_existing_inline_and_nested_empty_conditions(self):
+        config = source()
+        valid = {'port':0}
+        empty = {'type':'default','ip_cidr':[],'invert':False}
+        config['route']['rule_set'] = [
+            {'tag':'missing'},
+            {'type':'inline','tag':'empty','rules':[]},
+            {'type':'','tag':'and','rules':[{'type':'logical','mode':'and','rules':[valid,empty]}]},
+            {'tag':'or','rules':[{'type':'logical','mode':'or','rules':[empty,valid]}]}]
+        config['route']['rules'] = [
+            {'type':'logical','mode':'and','rules':[{'network':'tcp'},{'rule_set':'and'}],'outbound':'Direct'}]
+        config['dns']['rules'] = [
+            {'type':'logical','mode':'or','rules':[{'rule_set':'missing'},{'rule_set':['empty','or']}],'server':'Local-Dns'}]
+        self.assertEqual(tool.inline_rules(config,Path('source.json'),None), ['missing','empty','and'])
+        self.assertEqual(config['route']['rule_set'], [
+            {'tag':'or','rules':[{'type':'logical','mode':'or','rules':[valid]}]}])
+        self.assertEqual(config['route']['rules'], [])
+        self.assertEqual(config['dns']['rules'][0]['rules'], [{'rule_set':['or']}])
+
+    def test_inverted_empty_condition_fails_safely(self):
+        config = source()
+        config['route']['rule_set'] = [{'tag':'empty','rules':[{}]}]
+        config['route']['rules'] = [{'rule_set':'empty','invert':True,'outbound':'Direct'}]
+        with self.assertRaisesRegex(tool.ExportError, 'invert'):
+            tool.inline_rules(config, Path('source.json'), None)
+
+    def test_invalid_rules_are_not_treated_as_empty_placeholders(self):
+        for document in [{'version':3}, {'version':3,'rules':None}, {'version':3,'rules':[None]},
+                         {'version':9,'rules':[]}, {'version':3,'rules':[{'typo':[]}]}]:
+            with self.subTest(document=document), self.assertRaises(tool.ExportError):
+                config = source()
+                config['route']['rule_set'] = [{'type':'local','tag':'A','path':'A.json'}]
+                tool.inline_rules(config, Path('source.json'), None, reader=lambda *_: document)
+                tool.expand_nodes(config, {'P':[node('A')]})
+                tool.platform_cleanup(config,'ordinary',False)
+                tool.validate(config,self.validator)
+
+    def test_duplicate_empty_tag_does_not_hide_conflict(self):
+        config = source()
+        config['route']['rule_set'] = [{'tag':'A','rules':[]},{'tag':'A','rules':[{'network':'tcp'}]}]
+        with self.assertRaisesRegex(tool.ExportError,'duplicate'):
+            tool.inline_rules(config, Path('source.json'), None)
+
+    def test_validation_rejects_unprocessed_empty_inline_sets(self):
+        config = source()
+        tool.expand_nodes(config, {'P':[node('A')]})
+        tool.platform_cleanup(config,'ordinary',False)
+        for definition in [{'tag':'A'}, {'tag':'B','type':'inline','rules':[]}]:
+            config['route']['rule_set'] = [definition]
+            with self.assertRaisesRegex(tool.ExportError,'empty inline rule-set'):
+                tool.validate(config,self.validator)
 
     def test_offline_export_keeps_naive_and_never_fetches(self):
         with tempfile.TemporaryDirectory() as tmp:

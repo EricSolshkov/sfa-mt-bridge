@@ -18,11 +18,12 @@ public class RootDeviceProbeTest {
     @Test public void productionRootReaderCanCheckConfiguredFiles() throws Exception {
         android.content.Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         android.content.SharedPreferences prefs = context.getSharedPreferences("settings",0);
-        String path = prefs.getString("path", "");
+        String path = prefs.getString("pathUri", prefs.getString("path", ""));
+        String base = prefs.getString("rulesBaseUri", prefs.getString("rulesBase", ""));
         if (!Python.isStarted()) Python.start(new AndroidPlatform(context));
-        NativeBridge bridge = new NativeBridge(true, message -> {});
+        NativeBridge bridge = new NativeBridge(context.getContentResolver(), true, message -> {});
         String value = Python.getInstance().getModule("mobile_bridge").callAttr("run",bridge,path,"文件访问自检","ordinary",false,true,
-            prefs.getString("rulesBase", "")).toString();
+            DocumentFiles.ruleBase(path, base, true)).toString();
         JSONObject result = new JSONObject(value);
         assertTrue(value,result.getBoolean("ok"));
         assertTrue(result.getBoolean("checked"));
